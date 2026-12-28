@@ -1,9 +1,10 @@
 {
   "name": "gsk-mediaverse",
-  "version": "1.0.0",
-  "description": "GSK MEDIAVERSE - All-in-One Video & Audio Downloader and Media Utility Platform",
+  "version": "2.0.0",
+  "description": "GSK MEDIAVERSE - All-in-One Video & Audio Downloader, Converter, Audio Cutter & Video Editor",
   "main": "server.js",
   "scripts": {
+    "build": "node scripts/setup_binaries.js",
     "start": "node server.js",
     "dev": "node server.js"
   },
@@ -15,11 +16,13 @@
     "gsk",
     "video-downloader",
     "audio-converter",
+    "audio-cutter",
     "youtube-downloader",
     "instagram-downloader",
-    "media-editor",
-    "audio-studio"
+    "video-editor",
+    "ffmpeg",
+    "yt-dlp"
   ],
-  "author": "GSK Studio",
+  "author": "GSK Studio - Saikiran Gorle",
   "license": "MIT"
 }

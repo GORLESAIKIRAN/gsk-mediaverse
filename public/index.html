@@ -2,7 +2,14 @@
 <html lang="en" class="dark scroll-smooth">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0518">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MediaVerse">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <title>GSK MEDIAVERSE – All-in-One Video & Audio Studio | Everything Media</title>
   <meta name="description" content="GSK MEDIAVERSE is a next-generation video & audio downloader, converter, editor, and media utility studio. Download YouTube & Instagram media in 1080p Full HD, convert to MP3/WAV, trim videos, and edit audio.">
   <meta name="keywords" content="GSK MEDIAVERSE, YouTube Downloader, Instagram Reel Downloader, MP3 Converter, Video Editor, Audio Studio, Media Converter, 1080p Video, High Quality Audio">
@@ -194,6 +201,14 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="fixed top-6 right-6 z-50 flex flex-col gap-3 pointer-events-none"></div>
 
+  <!-- INSTALL APP BANNER / SHEET -->
+  <div id="iosInstallSheet" class="hidden fixed left-4 right-4 bottom-6 z-50 max-w-md mx-auto glass-panel p-5 rounded-2xl border border-cyan-500/50 text-xs text-slate-200 leading-relaxed shadow-2xl">
+    <div class="font-bold text-cyan-300 text-sm mb-1">Install GSK MediaVerse on your phone</div>
+    <p>On <strong>Android (Chrome)</strong>: tap <strong>&#8942;</strong> &rarr; <strong>Install app</strong> / <strong>Add to Home screen</strong>.<br>
+    On <strong>iPhone (Safari)</strong>: tap <strong>Share</strong> &rarr; <strong>Add to Home Screen</strong>.</p>
+    <button onclick="document.getElementById('iosInstallSheet').classList.add('hidden')" class="mt-3 px-4 py-1.5 rounded-full bg-cyan-500 text-slate-950 font-bold">Got it</button>
+  </div>
+
   <!-- ========================================================================= -->
   <!-- 1. NAVIGATION BAR -->
   <!-- ========================================================================= -->
@@ -217,6 +232,10 @@
           <span class="text-[10px] tracking-widest text-cyan-400/80 font-medium uppercase">All-in-One Media Studio</span>
         </div>
       </a>
+      <button id="installAppBtn" onclick="triggerPwaInstall()" class="px-3.5 py-2 rounded-full bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-xs font-bold shadow-lg hover:opacity-90 transition-opacity flex items-center gap-1.5 shrink-0">
+        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+        <span>Install App</span>
+      </button>
 
       <!-- Desktop Navigation Menu -->
       <nav class="hidden md:flex items-center gap-1 bg-violet-950/20 p-1.5 rounded-full border border-violet-800/30 backdrop-blur-md">
@@ -917,18 +936,25 @@
       <div class="glass-panel p-6 sm:p-10 rounded-3xl relative overflow-hidden">
         <div class="absolute -right-20 -bottom-20 w-80 h-80 bg-amber-600/10 rounded-full blur-3xl pointer-events-none"></div>
 
-        <div class="flex items-center justify-between mb-8">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold uppercase tracking-wider mb-2">
               <i data-lucide="scissors" class="w-3.5 h-3.5"></i> Feature B – Video Editor Studio
             </div>
             <h2 class="text-2xl sm:text-3xl font-display font-extrabold text-white">Precision Video Trimmer & Audio Extractor</h2>
-            <p class="text-sm text-slate-400 mt-1">Select exact start & end timestamps, cut unwanted portions, preview in real time, and export.</p>
+            <p class="text-sm text-slate-400 mt-1">Upload any video, set exact start &amp; end timestamps, preview, and export real MP4 or MP3.</p>
           </div>
-          <button onclick="loadSampleVideoToEditor()" class="text-xs font-semibold px-3 py-1.5 rounded-xl border border-violet-700/40 text-violet-300 hover:bg-violet-900/30 transition-colors flex items-center gap-1.5">
-            <i data-lucide="film" class="w-3.5 h-3.5 text-amber-400"></i> Load Demo Video
-          </button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <input type="file" id="editorFileInput" class="hidden" accept="video/*" onchange="handleEditorFileSelected(this.files[0])"/>
+            <button onclick="document.getElementById('editorFileInput').click()" class="glow-btn text-xs font-bold px-4 py-2 rounded-xl text-white flex items-center gap-1.5">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Upload Video
+            </button>
+            <button onclick="loadSampleVideoToEditor()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-violet-700/40 text-violet-300 hover:bg-violet-900/30 transition-colors flex items-center gap-1.5">
+              <i data-lucide="film" class="w-3.5 h-3.5 text-amber-400"></i> Load Demo Video
+            </button>
+          </div>
         </div>
+        <div id="editorFileNameBadge" class="hidden mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-950/50 border border-amber-500/40 text-amber-300 text-xs font-semibold"></div>
 
         <!-- Video Player & Trimmer UI -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -980,12 +1006,12 @@
                 <span>Preview Selection</span>
               </button>
 
-              <button onclick="exportTrimmedVideo(false)" class="glow-btn py-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2">
+              <button id="editorExportMp4Btn" onclick="exportTrimmedVideo(false)" class="glow-btn py-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2">
                 <i data-lucide="scissors" class="w-4 h-4"></i>
                 <span>Export Trimmed Video (MP4)</span>
               </button>
 
-              <button onclick="exportTrimmedVideo(true)" class="py-2.5 rounded-xl border border-purple-600/40 hover:bg-purple-950/40 text-xs font-bold text-purple-300 flex items-center justify-center gap-2">
+              <button id="editorExportMp3Btn" onclick="exportTrimmedVideo(true)" class="py-2.5 rounded-xl border border-purple-600/40 hover:bg-purple-950/40 text-xs font-bold text-purple-300 flex items-center justify-center gap-2">
                 <i data-lucide="music" class="w-4 h-4 text-pink-400"></i>
                 <span>Extract Trimmed Audio Only (MP3)</span>
               </button>
@@ -1003,15 +1029,26 @@
       <div class="glass-panel p-6 sm:p-10 rounded-3xl relative overflow-hidden">
         <div class="absolute -right-20 -bottom-20 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none"></div>
 
-        <div class="flex items-center justify-between mb-8">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 text-xs font-bold uppercase tracking-wider mb-2">
-              <i data-lucide="sliders" class="w-3.5 h-3.5"></i> Feature C – Audio Studio
+              <i data-lucide="sliders" class="w-3.5 h-3.5"></i> Feature C – Audio Cutter &amp; Studio
             </div>
-            <h2 class="text-2xl sm:text-3xl font-display font-extrabold text-white">Full-Featured Web Audio Studio</h2>
-            <p class="text-sm text-slate-400 mt-1">Multi-speed playback, volume boost, frequency visualizer, and custom audio export.</p>
+            <h2 class="text-2xl sm:text-3xl font-display font-extrabold text-white">Real Audio Cutter, Speed &amp; Volume Studio</h2>
+            <p class="text-sm text-slate-400 mt-1">Upload any song/audio/video, trim ringtone timestamps, adjust speed &amp; volume, and export real MP3/WAV.</p>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <input type="file" id="studioFileInput" class="hidden" accept="audio/*,video/*" onchange="handleStudioFileSelected(this.files[0])"/>
+            <button onclick="document.getElementById('studioFileInput').click()" class="glow-btn text-xs font-bold px-4 py-2 rounded-xl text-white flex items-center gap-1.5">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Upload Audio
+            </button>
+            <button onclick="loadSampleAudioToStudio()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-violet-700/40 text-violet-300 hover:bg-violet-900/30 transition-colors flex items-center gap-1.5">
+              <i data-lucide="music" class="w-3.5 h-3.5 text-cyan-400"></i> Load Demo Audio
+            </button>
           </div>
         </div>
+
+        <audio id="studioAudioElement" class="hidden" preload="metadata" crossorigin="anonymous"></audio>
 
         <div class="bg-deepPurple/40 p-6 sm:p-8 rounded-2xl border border-violet-800/30 flex flex-col gap-6">
           
@@ -1020,7 +1057,25 @@
             <canvas id="studioSpectrumCanvas" class="w-full h-full"></canvas>
             <div class="absolute top-2 left-3 flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-neonCyan animate-ping"></span>
-              <span class="text-[11px] font-mono text-cyan-300">REALTIME SPECTRUM 44.1kHz</span>
+              <span id="studioStatusText" class="text-[11px] font-mono text-cyan-300">UPLOAD AUDIO OR LOAD DEMO</span>
+            </div>
+          </div>
+
+          <!-- Audio Cutter Trim Sliders -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-obsidian/60 p-4 rounded-xl border border-violet-900/40">
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span class="text-slate-300 font-medium">Cut Start:</span>
+                <span id="studioStartTimeVal" class="text-neonCyan font-mono font-bold">0.0s</span>
+              </div>
+              <input id="studioStartSlider" type="range" min="0" max="30" step="0.1" value="0" class="w-full accent-neonCyan cursor-pointer" oninput="updateStudioTrim()"/>
+            </div>
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span class="text-slate-300 font-medium">Cut End:</span>
+                <span id="studioEndTimeVal" class="text-neonPink font-mono font-bold">30.0s</span>
+              </div>
+              <input id="studioEndSlider" type="range" min="0" max="30" step="0.1" value="30" class="w-full accent-neonPink cursor-pointer" oninput="updateStudioTrim()"/>
             </div>
           </div>
 
@@ -1031,8 +1086,8 @@
                 <i id="studioPlayIcon" data-lucide="play" class="w-5 h-5 fill-white ml-0.5"></i>
               </button>
               <div>
-                <div class="text-sm font-bold text-white">GSK Master Audio Track</div>
-                <div class="text-xs text-slate-400">Synthesizer & Audio Engine</div>
+                <div id="studioTrackTitle" class="text-sm font-bold text-white">No audio loaded</div>
+                <div id="studioTimeDisplay" class="text-xs text-slate-400 font-mono">00:00 / 00:00</div>
               </div>
             </div>
 
@@ -1049,16 +1104,25 @@
             <!-- Volume Slider -->
             <div class="flex items-center gap-2">
               <i data-lucide="volume-2" class="w-4 h-4 text-cyan-400"></i>
-              <input id="studioVolumeSlider" type="range" min="0" max="1" step="0.05" value="0.9" class="w-24 accent-neonCyan cursor-pointer" oninput="setStudioVolume(this.value)"/>
+              <input id="studioVolumeSlider" type="range" min="0.1" max="2.0" step="0.05" value="1.0" class="w-24 accent-neonCyan cursor-pointer" oninput="setStudioVolume(this.value)"/>
+              <span id="studioVolumeVal" class="text-[11px] font-mono text-slate-300 w-9">100%</span>
             </div>
           </div>
 
           <!-- Studio Export Button -->
-          <div class="pt-4 border-t border-violet-900/40 flex items-center justify-between">
-            <span class="text-xs text-slate-400">Export audio track with applied speed and volume parameters</span>
-            <button onclick="exportStudioAudio()" class="glow-btn px-6 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-2">
-              <i data-lucide="download" class="w-4 h-4"></i>
-              <span>Export Studio Audio (MP3)</span>
+          <div class="pt-4 border-t border-violet-900/40 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <label class="text-xs font-bold text-slate-400">Format:</label>
+              <select id="studioExportFormat" class="bg-obsidian border border-violet-800/50 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none">
+                <option value="mp3">MP3 (320k)</option>
+                <option value="wav">WAV (Lossless)</option>
+                <option value="m4a">M4A (Ringtone/Apple)</option>
+                <option value="aac">AAC</option>
+              </select>
+            </div>
+            <button id="studioExportBtn" onclick="exportStudioAudio()" class="glow-btn px-6 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-2">
+              <i data-lucide="scissors" class="w-4 h-4"></i>
+              <span>Cut &amp; Export Audio</span>
             </button>
           </div>
 
