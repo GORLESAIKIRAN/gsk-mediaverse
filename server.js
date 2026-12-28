@@ -21,13 +21,20 @@ const COOKIES_PATH = path.join(TEMP_DIR, '_ytdlp_cookies.txt');
 
 fs.mkdirSync(TEMP_DIR, { recursive: true });
 
-// Write optional base64-encoded cookies file for yt-dlp (YouTube/Instagram auth if configured on Render)
+// Write optional base64-encoded (or raw Netscape) cookies file for yt-dlp (YouTube/Instagram auth if configured on Render)
 function getCookiesPath() {
-  if (process.env.YTDLP_COOKIES_B64) {
+  const raw = process.env.YTDLP_COOKIES_B64;
+  if (raw && raw.trim()) {
     try {
-      const decoded = Buffer.from(process.env.YTDLP_COOKIES_B64, 'base64').toString('utf8');
-      if (decoded.trim()) {
-        fs.writeFileSync(COOKIES_PATH, decoded, 'utf8');
+      const trimmed = raw.trim();
+      let content = '';
+      if (trimmed.startsWith('# Netscape') || trimmed.includes('\t')) {
+        content = trimmed;
+      } else {
+        content = Buffer.from(trimmed.replace(/\s+/g, ''), 'base64').toString('utf8');
+      }
+      if (content.trim()) {
+        fs.writeFileSync(COOKIES_PATH, content, 'utf8');
         return COOKIES_PATH;
       }
     } catch {}
@@ -360,6 +367,8 @@ function buildYtDlpBaseArgs(platform, clientSpec = null) {
     '--no-warnings',
     '--no-check-certificates',
     '--geo-bypass',
+    '--js-runtimes',
+    `node:${process.execPath}`,
   ];
   const cookies = getCookiesPath();
   if (cookies) {
@@ -370,7 +379,11 @@ function buildYtDlpBaseArgs(platform, clientSpec = null) {
     if (ffmpegDir) args.push('--ffmpeg-location', ffmpegDir);
   }
   if (platform === 'youtube') {
-    args.push('--extractor-args', `youtube:player_client=${clientSpec || 'android_vr,ios,mweb'}`);
+    if (clientSpec) {
+      args.push('--extractor-args', `youtube:player_client=${clientSpec}`);
+    } else if (!cookies) {
+      // Unauthenticated default: let yt-dlp pick its best client with Node JS runtime enabled
+    }
   } else if (platform === 'instagram') {
     args.push(
       '--user-agent',
@@ -886,7 +899,13 @@ const server = http.createServer(async (req, res) => {
           const maxHeightMatch = qualityRaw.match(/(\d{3,4})/);
           const maxHeight = maxHeightMatch ? parseInt(maxHeightMatch[1], 10) : 720;
           const outTmpl = path.join(TEMP_DIR, `${cleanTitle}_${jobId}.%(ext)s`);
-          const clientSpecs = platform === 'youtube' ? ['android_vr,ios', 'mweb,tv', 'android,web'] : [null];
+          const hasCookies = Boolean(getCookiesPath());
+          const clientSpecs =
+            platform === 'youtube'
+              ? hasCookies
+                ? [null, 'web,mweb', 'tv']
+                : [null, 'android_vr,ios', 'mweb,tv']
+              : [null];
 
           for (const spec of clientSpecs) {
             const args = [...buildYtDlpBaseArgs(platform, spec), '-o', outTmpl];
