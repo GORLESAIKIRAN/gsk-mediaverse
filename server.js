@@ -310,44 +310,51 @@ async function fetchYouTubeOEmbed(url) {
 async function fetchInstagramEmbedDirect(url) {
   const code = extractInstagramCode(url);
   if (!code) return null;
-  try {
-    const embedUrl = `https://www.instagram.com/reel/${code}/embed/captioned/`;
-    const res = await fetch(embedUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return null;
-    const html = await res.text();
-    const videoMatch =
-      html.match(/"video_url"\s*:\s*"([^"]+)"/) ||
-      html.match(/<video[^>]+src="([^"]+)"/i) ||
-      html.match(/property="og:video"\s+content="([^"]+)"/i);
-    const thumbMatch =
-      html.match(/class="EmbeddedMediaImage"[^>]+src="([^"]+)"/i) ||
-      html.match(/"display_url"\s*:\s*"([^"]+)"/);
-    const authorMatch = html.match(/class="UsernameText"[^>]*>([^<]+)</i);
-    const unesc = (s) =>
-      s
-        ? s
-            .replace(/\\u0026/g, '&')
-            .replace(/\\\//g, '/')
-            .replace(/&amp;/g, '&')
-        : null;
-    return {
-      videoUrl: videoMatch ? unesc(videoMatch[1]) : null,
-      thumbnail: thumbMatch ? unesc(thumbMatch[1]) : null,
-      author: authorMatch ? authorMatch[1].trim() : '@instagram_creator',
-      code,
-    };
-  } catch {
-    return null;
+  const candidates = [
+    `https://www.instagram.com/reel/${code}/embed/captioned/`,
+    `https://www.instagram.com/p/${code}/embed/captioned/`,
+    `https://www.instagram.com/reel/${code}/embed/`,
+  ];
+  for (const embedUrl of candidates) {
+    try {
+      const res = await fetch(embedUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) continue;
+      const html = await res.text();
+      const videoMatch =
+        html.match(/"video_url"\s*:\s*"([^"]+)"/) ||
+        html.match(/<video[^>]+src="([^"]+)"/i) ||
+        html.match(/property="og:video"\s+content="([^"]+)"/i);
+      const thumbMatch =
+        html.match(/class="EmbeddedMediaImage"[^>]+src="([^"]+)"/i) ||
+        html.match(/"display_url"\s*:\s*"([^"]+)"/);
+      const authorMatch = html.match(/class="UsernameText"[^>]*>([^<]+)</i);
+      const unesc = (s) =>
+        s
+          ? s
+              .replace(/\\u0026/g, '&')
+              .replace(/\\\//g, '/')
+              .replace(/&amp;/g, '&')
+          : null;
+      if (videoMatch || thumbMatch) {
+        return {
+          videoUrl: videoMatch ? unesc(videoMatch[1]) : null,
+          thumbnail: thumbMatch ? unesc(thumbMatch[1]) : null,
+          author: authorMatch ? authorMatch[1].trim() : '@instagram_creator',
+          code,
+        };
+      }
+    } catch {}
   }
+  return null;
 }
 
-function buildYtDlpBaseArgs(platform) {
+function buildYtDlpBaseArgs(platform, clientSpec = null) {
   const args = [
     '--no-playlist',
     '--no-warnings',
@@ -363,7 +370,7 @@ function buildYtDlpBaseArgs(platform) {
     if (ffmpegDir) args.push('--ffmpeg-location', ffmpegDir);
   }
   if (platform === 'youtube') {
-    args.push('--extractor-args', 'youtube:player_client=android,ios,web');
+    args.push('--extractor-args', `youtube:player_client=${clientSpec || 'android_vr,ios,mweb'}`);
   } else if (platform === 'instagram') {
     args.push(
       '--user-agent',
@@ -546,14 +553,14 @@ function streamMediaFile(req, res, filePath, fileName) {
     });
     fs.createReadStream(filePath, { start, end }).pipe(res);
   } else {
-    const inline = req.url.includes('inline=1');
+    const inline = req.url.includes('inline=1') && !req.url.includes('dl=1');
     res.writeHead(200, {
       'Content-Length': fileSize,
       'Accept-Ranges': 'bytes',
       'Content-Type': contentType,
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
     });
     fs.createReadStream(filePath).pipe(res);
   }
@@ -872,51 +879,51 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
-        // Path B: Real yt-dlp download
+        // Path B: Real yt-dlp download (try multiple standard player clients for YouTube)
         const ytDlp = binState.ytDlpPath || resolveYtDlpPath();
         let lastErr = '';
         if (ytDlp) {
           const maxHeightMatch = qualityRaw.match(/(\d{3,4})/);
           const maxHeight = maxHeightMatch ? parseInt(maxHeightMatch[1], 10) : 720;
           const outTmpl = path.join(TEMP_DIR, `${cleanTitle}_${jobId}.%(ext)s`);
-          const args = [...buildYtDlpBaseArgs(platform), '-o', outTmpl];
+          const clientSpecs = platform === 'youtube' ? ['android_vr,ios', 'mweb,tv', 'android,web'] : [null];
 
-          if (formatType === 'audio') {
-            args.push('-x', '--audio-format', ext, '--audio-quality', audioBitrate.replace('k', 'K'));
-          } else {
-            args.push(
-              '-f',
-              `bv*[height<=${maxHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${maxHeight}][ext=mp4]/b[height<=${maxHeight}]/best`,
-              '--merge-output-format',
-              'mp4'
-            );
-          }
-          args.push(url);
-
-          const procRes = await runProcess(ytDlp, args, { timeoutMs: 240000 });
-          lastErr = procRes.stderr || procRes.stdout;
-
-          // Locate downloaded file matching jobId
-          if (procRes.code === 0) {
-            let finalPath = outPath;
-            if (!fs.existsSync(finalPath)) {
-              const found = fs.readdirSync(TEMP_DIR).find((f) => f.includes(`_${jobId}.`) && !f.endsWith('.part'));
-              if (found) finalPath = path.join(TEMP_DIR, found);
+          for (const spec of clientSpecs) {
+            const args = [...buildYtDlpBaseArgs(platform, spec), '-o', outTmpl];
+            if (formatType === 'audio') {
+              args.push('-x', '--audio-format', ext, '--audio-quality', audioBitrate.replace('k', 'K'));
+            } else {
+              args.push(
+                '-f',
+                `bv*[height<=${maxHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${maxHeight}][ext=mp4]/b[height<=${maxHeight}]/best`,
+                '--merge-output-format',
+                'mp4'
+              );
             }
-            if (fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
-              // Ensure MP4 uses universal H.264/AAC faststart only if needed? yt-dlp MP4 is fine,
-              // rename to canonical outFileName if extensions match
-              const finalName = path.basename(finalPath);
-              const stat = fs.statSync(finalPath);
-              return sendJson(res, 200, {
-                job_id: jobId,
-                status: 'completed',
-                download_url: `/api/media/stream/${finalName}`,
-                file_name: finalName,
-                file_size: stat.size,
-                format: path.extname(finalName).slice(1) || ext,
-                quality: qualityRaw,
-              });
+            args.push(url);
+
+            const procRes = await runProcess(ytDlp, args, { timeoutMs: 240000 });
+            lastErr = procRes.stderr || procRes.stdout;
+
+            if (procRes.code === 0) {
+              let finalPath = outPath;
+              if (!fs.existsSync(finalPath)) {
+                const found = fs.readdirSync(TEMP_DIR).find((f) => f.includes(`_${jobId}.`) && !f.endsWith('.part'));
+                if (found) finalPath = path.join(TEMP_DIR, found);
+              }
+              if (fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
+                const finalName = path.basename(finalPath);
+                const stat = fs.statSync(finalPath);
+                return sendJson(res, 200, {
+                  job_id: jobId,
+                  status: 'completed',
+                  download_url: `/api/media/stream/${finalName}`,
+                  file_name: finalName,
+                  file_size: stat.size,
+                  format: path.extname(finalName).slice(1) || ext,
+                  quality: qualityRaw,
+                });
+              }
             }
           }
         }

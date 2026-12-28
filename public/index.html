@@ -1399,12 +1399,18 @@
         </div>
       </div>
 
-      <div class="flex gap-3 w-full">
-        <button id="successDirectDownloadBtn" class="glow-btn flex-1 py-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2">
-          <i data-lucide="download" class="w-4 h-4"></i>
-          <span>Save File Now</span>
-        </button>
-        <button onclick="closeSuccessModal()" class="px-5 py-3 rounded-xl border border-violet-800/40 text-slate-300 hover:text-white text-xs font-bold">
+      <div class="flex flex-col gap-2.5 w-full">
+        <div class="flex gap-3 w-full">
+          <a id="successDirectDownloadBtn" href="#" download class="glow-btn flex-1 py-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Save to Gallery</span>
+          </a>
+          <button type="button" id="successSharePhotosBtn" class="px-4 py-3 rounded-xl border border-cyan-500/50 text-cyan-300 hover:bg-cyan-950/40 text-xs font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="share-2" class="w-4 h-4"></i>
+            <span>Photos</span>
+          </button>
+        </div>
+        <button onclick="closeSuccessModal()" class="w-full py-2.5 rounded-xl border border-violet-800/40 text-slate-300 hover:text-white text-xs font-bold">
           Done
         </button>
       </div>

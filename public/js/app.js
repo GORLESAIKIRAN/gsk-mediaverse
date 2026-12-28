@@ -56,14 +56,41 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function triggerFileDownload(url, fileName) {
+function triggerFileDownload(url, fileName, format = '') {
+  const dlUrl = url + (url.includes('?') ? '&' : '?') + 'dl=1';
+  const absUrl = dlUrl.startsWith('http') ? dlUrl : `${window.location.origin}${dlUrl}`;
+  if (window.AndroidBridge && typeof window.AndroidBridge.downloadToGallery === 'function') {
+    window.AndroidBridge.downloadToGallery(absUrl, fileName || 'gsk_media', format || '');
+    return;
+  }
   const a = document.createElement('a');
-  a.href = url;
+  a.href = dlUrl;
   a.download = fileName || '';
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+async function shareFileToPhotos(url, fileName, format) {
+  try {
+    showToast('Preparing file for Photos / Gallery...', 'info');
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Could not load file.');
+    const blob = await res.blob();
+    const mime = blob.type || (format === 'mp4' ? 'video/mp4' : format === 'gif' ? 'image/gif' : 'audio/mpeg');
+    const file = new File([blob], fileName, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: fileName });
+      showToast('Shared! Choose "Save Video" / "Save to Gallery".', 'success');
+    } else {
+      triggerFileDownload(url, fileName, format);
+    }
+  } catch (e) {
+    if (e && e.name !== 'AbortError') {
+      triggerFileDownload(url, fileName, format);
+    }
+  }
 }
 
 // =========================================================================
@@ -414,7 +441,7 @@ async function executeDownload(key) {
       state.ytAudioEl.load();
     }
 
-    triggerFileDownload(data.download_url, data.file_name);
+    triggerFileDownload(data.download_url, data.file_name, data.format || '');
     if (window.confetti) {
       window.confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } });
     }
@@ -477,10 +504,24 @@ function openSuccessModal(fileName, format, size, url) {
     }
   }
 
-  document.getElementById('successDirectDownloadBtn').onclick = () => {
-    triggerFileDownload(url, fileName);
-    showToast('Saving file to Downloads / Gallery...', 'success');
-  };
+  const dlUrl = url + (url.includes('?') ? '&' : '?') + 'dl=1';
+  const directBtn = document.getElementById('successDirectDownloadBtn');
+  if (directBtn) {
+    directBtn.href = dlUrl;
+    directBtn.setAttribute('download', fileName);
+    directBtn.onclick = (e) => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.downloadToGallery === 'function') {
+        e.preventDefault();
+        triggerFileDownload(url, fileName, format);
+      } else {
+        showToast('Saving file to Downloads / Gallery...', 'success');
+      }
+    };
+  }
+  const shareBtn = document.getElementById('successSharePhotosBtn');
+  if (shareBtn) {
+    shareBtn.onclick = () => shareFileToPhotos(url, fileName, format);
+  }
   document.getElementById('successModal').classList.remove('hidden');
 }
 
@@ -585,7 +626,7 @@ async function runUniversalConversion() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Conversion failed.');
 
-    triggerFileDownload(data.download_url, data.file_name);
+    triggerFileDownload(data.download_url, data.file_name, data.format || '');
     if (window.confetti) window.confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } });
     addToHistory({
       id: String(Date.now()),
@@ -750,7 +791,7 @@ async function exportTrimmedVideo(audioOnly = false) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Trimming failed.');
 
-    triggerFileDownload(data.download_url, data.file_name);
+    triggerFileDownload(data.download_url, data.file_name, data.format || '');
     if (window.confetti) window.confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } });
     addToHistory({
       id: String(Date.now()),
@@ -973,7 +1014,7 @@ async function exportStudioAudio() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Audio export failed.');
 
-    triggerFileDownload(data.download_url, data.file_name);
+    triggerFileDownload(data.download_url, data.file_name, data.format || '');
     if (window.confetti) window.confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } });
     addToHistory({
       id: String(Date.now()),
@@ -1048,7 +1089,7 @@ function renderHistory() {
       <td class="py-3 px-4 text-slate-400">${escapeHtml(item.size)}</td>
       <td class="py-3 px-4 text-slate-400">${escapeHtml(item.date)}</td>
       <td class="py-3 px-4 text-right">
-        <a href="${escapeHtml(item.downloadUrl)}" download="${escapeHtml(item.fileName)}" class="inline-flex p-1.5 rounded-lg bg-violet-900/40 text-cyan-400 mr-1" title="Download"><i data-lucide="download" class="w-3.5 h-3.5"></i></a>
+        <a href="${escapeHtml(item.downloadUrl + (item.downloadUrl.includes('?') ? '&' : '?') + 'dl=1')}" download="${escapeHtml(item.fileName)}" onclick="if(window.AndroidBridge){event.preventDefault();triggerFileDownload('${escapeHtml(item.downloadUrl)}','${escapeHtml(item.fileName)}','${escapeHtml(item.format)}');}" class="inline-flex p-1.5 rounded-lg bg-violet-900/40 text-cyan-400 mr-1" title="Save to Gallery"><i data-lucide="download" class="w-3.5 h-3.5"></i></a>
         <button onclick="deleteHistoryItem('${escapeHtml(item.id)}')" class="inline-flex p-1.5 rounded-lg bg-violet-900/40 text-slate-400 hover:text-red-400" title="Delete"><i data-lucide="trash" class="w-3.5 h-3.5"></i></button>
       </td>`;
     tbody.appendChild(tr);

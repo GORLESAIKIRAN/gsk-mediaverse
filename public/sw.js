@@ -1,4 +1,4 @@
-const CACHE = 'gsk-mediaverse-v2';
+const CACHE = 'gsk-mediaverse-v3';
 const SHELL = ['/', '/manifest.json', '/js/app.js', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

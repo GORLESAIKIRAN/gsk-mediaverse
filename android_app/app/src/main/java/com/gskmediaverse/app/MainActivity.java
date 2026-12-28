@@ -1,17 +1,20 @@
 package com.gskmediaverse.app;
 
 import android.app.Activity;
-import android.app.DownloadManager;
-import android.content.Context;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
-import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -23,6 +26,13 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends Activity {
     private static final String APP_URL = "https://gsk-mediaverse-fullstack.onrender.com/";
@@ -70,36 +80,13 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
 
-        // Save videos/audio straight to Android Downloads (indexed automatically by Gallery & Music apps)
-        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
-            try {
-                String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
-                DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-                req.setMimeType(mimeType);
-                String cookies = CookieManager.getInstance().getCookie(url);
-                if (cookies != null) req.addRequestHeader("cookie", cookies);
-                req.addRequestHeader("User-Agent", userAgent);
-                req.setDescription("Saving media via GSK MediaVerse...");
-                req.setTitle(fileName);
-                req.allowScanningByMediaScanner();
-                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                boolean isAudio = fileName.endsWith(".mp3") || fileName.endsWith(".wav")
-                        || fileName.endsWith(".m4a") || fileName.endsWith(".aac");
-                String dir = isAudio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_DOWNLOADS;
-                req.setDestinationInExternalPublicDir(dir, fileName);
+        // Native JS bridge for instant direct-to-Gallery saving via Android MediaStore
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
 
-                DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-                if (dm != null) {
-                    dm.enqueue(req);
-                    Toast.makeText(this, "Saving " + fileName + " to " + (isAudio ? "Music" : "Downloads / Gallery"), Toast.LENGTH_LONG).show();
-                }
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) {
-                    Toast.makeText(this, "Download failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                }
-            }
+        // Fallback listener for plain <a download> links inside WebView
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+            saveToGalleryAsync(url, fileName, mimeType);
         });
 
         webView.setWebViewClient(new WebViewClient() {
@@ -158,6 +145,149 @@ public class MainActivity extends Activity {
         } else {
             webView.loadUrl(APP_URL);
         }
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public void downloadToGallery(String rawUrl, String fileName, String format) {
+            String mime = guessMime(format, fileName);
+            String fullUrl = rawUrl;
+            if (rawUrl.startsWith("/")) {
+                fullUrl = "https://" + APP_HOST + rawUrl;
+            }
+            saveToGalleryAsync(fullUrl, fileName, mime);
+        }
+    }
+
+    private String guessMime(String format, String fileName) {
+        String f = (format == null ? "" : format).toLowerCase();
+        String n = (fileName == null ? "" : fileName).toLowerCase();
+        if (f.contains("mp4") || n.endsWith(".mp4")) return "video/mp4";
+        if (f.contains("webm") || n.endsWith(".webm")) return "video/webm";
+        if (f.contains("mov") || n.endsWith(".mov")) return "video/quicktime";
+        if (f.contains("gif") || n.endsWith(".gif")) return "image/gif";
+        if (f.contains("wav") || n.endsWith(".wav")) return "audio/wav";
+        if (f.contains("m4a") || n.endsWith(".m4a")) return "audio/mp4";
+        if (f.contains("aac") || n.endsWith(".aac")) return "audio/aac";
+        return "audio/mpeg";
+    }
+
+    private void saveToGalleryAsync(String fileUrl, String fileName, String mimeType) {
+        String cleanName = (fileName == null || fileName.isEmpty())
+                ? "gsk_media_" + System.currentTimeMillis() + ".mp4"
+                : fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String finalMime = (mimeType == null || mimeType.isEmpty()) ? guessMime("", cleanName) : mimeType;
+
+        runOnUiThread(() ->
+                Toast.makeText(this, "Saving " + cleanName + " directly to Gallery...", Toast.LENGTH_SHORT).show()
+        );
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            InputStream in = null;
+            OutputStream out = null;
+            Uri insertedUri = null;
+            try {
+                URL url = new URL(fileUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestProperty("User-Agent", "GSK-MediaVerse-Android/1.1");
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(120000);
+                conn.connect();
+
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new Exception("Server returned HTTP " + code);
+                }
+
+                in = conn.getInputStream();
+                boolean isVideo = finalMime.startsWith("video/");
+                boolean isImage = finalMime.startsWith("image/");
+                String folderLabel;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    // Android 10–15: Write directly via MediaStore (shows INSTANTLY in Gallery / Photos / Music!)
+                    ContentResolver resolver = getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, finalMime);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                    Uri collection;
+                    if (isVideo) {
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/GSKMediaVerse");
+                        collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                        folderLabel = "Gallery (Movies/GSKMediaVerse)";
+                    } else if (isImage) {
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/GSKMediaVerse");
+                        collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                        folderLabel = "Gallery (Pictures/GSKMediaVerse)";
+                    } else {
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/GSKMediaVerse");
+                        collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                        folderLabel = "Music/GSKMediaVerse";
+                    }
+
+                    insertedUri = resolver.insert(collection, values);
+                    if (insertedUri == null) throw new Exception("Could not create Gallery entry.");
+                    out = resolver.openOutputStream(insertedUri);
+                    if (out == null) throw new Exception("Could not open Gallery stream.");
+
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                    }
+                    out.flush();
+                    out.close();
+                    out = null;
+
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    resolver.update(insertedUri, done, null, null);
+                } else {
+                    // Android 7–9 legacy public directory + MediaScanner
+                    String baseType = isVideo ? Environment.DIRECTORY_MOVIES
+                            : isImage ? Environment.DIRECTORY_PICTURES
+                            : Environment.DIRECTORY_MUSIC;
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(baseType), "GSKMediaVerse");
+                    if (!dir.exists()) dir.mkdirs();
+                    File dest = new File(dir, cleanName);
+                    out = new FileOutputStream(dest);
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                    }
+                    out.flush();
+                    out.close();
+                    out = null;
+
+                    MediaScannerConnection.scanFile(
+                            this,
+                            new String[]{dest.getAbsolutePath()},
+                            new String[]{finalMime},
+                            null
+                    );
+                    folderLabel = isVideo ? "Gallery (Movies/GSKMediaVerse)"
+                            : isImage ? "Gallery (Pictures/GSKMediaVerse)"
+                            : "Music/GSKMediaVerse";
+                }
+
+                String finalMsg = "Saved to " + folderLabel + ": " + cleanName;
+                runOnUiThread(() -> Toast.makeText(this, finalMsg, Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && insertedUri != null) {
+                    try { getContentResolver().delete(insertedUri, null, null); } catch (Exception ignored) {}
+                }
+                String err = "Save failed: " + e.getMessage();
+                runOnUiThread(() -> Toast.makeText(this, err, Toast.LENGTH_LONG).show());
+            } finally {
+                try { if (in != null) in.close(); } catch (Exception ignored) {}
+                try { if (out != null) out.close(); } catch (Exception ignored) {}
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
     }
 
     @Override

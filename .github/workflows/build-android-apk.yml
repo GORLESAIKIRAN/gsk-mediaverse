@@ -50,22 +50,20 @@ jobs:
       - name: Publish APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0
-          name: GSK MediaVerse Android App (v1.0)
+          tag_name: android-v1.1
+          name: GSK MediaVerse Android App (v1.1 - Direct Gallery Save)
           body: |
-            Installable Android APK for **GSK MEDIAVERSE** (`https://gsk-mediaverse-fullstack.onrender.com/`).
+            Updated installable Android APK for **GSK MEDIAVERSE** (`https://gsk-mediaverse-fullstack.onrender.com/`).
 
-            **Features:**
-            - YouTube & Instagram video / audio download (real `yt-dlp` + `FFmpeg` engine)
-            - Direct save to Android **Downloads / Gallery** and **Music** via native `DownloadManager`
-            - Universal Converter (`MP4`, `MP3`, `WAV`, `AAC`, `M4A`, `WEBM`, `GIF`)
-            - Precision Video Editor & Trimmer
-            - Real Audio Cutter, Speed & Volume Studio
+            **What's fixed in v1.1:**
+            - Direct **Android MediaStore** saving straight into **Gallery (`Movies/GSKMediaVerse`)**, **Pictures**, and **Music (`Music/GSKMediaVerse`)** — shows up instantly in Google Photos / Samsung Gallery!
+            - Native `AndroidBridge.downloadToGallery()` integration (zero blocked downloads!)
+            - Full real `yt-dlp` + `FFmpeg` backend for video downloads, format conversion, video trimming, and audio cutting
 
             **How to install on Android:**
             1. Download `GSK-MediaVerse.apk` below.
-            2. Open it and allow "Install unknown apps" when prompted.
-            3. Launch **GSK MediaVerse** from your home screen!
+            2. Open it and allow "Install unknown apps" / update the existing app.
+            3. Tap download on any converted/trimmed/fetched video and it appears straight in your **Gallery**!
           files: GSK-MediaVerse.apk
           prerelease: false
           make_latest: true
